@@ -457,9 +457,10 @@ Item {
         selectionForeground: Style.t.selectionForeground || Style.t.text
         selectionRoundedCorners: Prefs.terminalSelectionRoundedCorners
         terminalAnchor: Prefs.terminalAnchor
-        // Follow body.color (not card.surface) so the terminal interior and
-        // card frame animate in lockstep when focus changes between panes.
-        background: body.color
+        // The color the card settles on. The terminal leaves its default
+        // background to the card, which fades: a color per frame here would
+        // lay out every row again for each one.
+        background: card.surface
         themeBackground: Style.t.terminalBackground || Style.t.background
         ansiPalette: Style.t.palette || []
         // Another client may own a wider grid; draw only inside the pane.
