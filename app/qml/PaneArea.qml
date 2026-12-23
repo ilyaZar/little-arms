@@ -266,8 +266,21 @@ Item {
             if (found < 0) dividers.append(sp);
             else dividers.set(found, sp);
         }
-        for (let i = panes.count - 1; i >= 0; i--)
-            if (!wanted[panes.get(i).blockId]) panes.remove(i);
+        // A tab switch replaces every pane: give the cards on screen the new
+        // blocks, and only add or remove the difference.
+        const free = [], have = {};
+        for (let i = 0; i < panes.count; i++) {
+            const id = panes.get(i).blockId;
+            if (wanted[id]) have[id] = true;
+            else free.push(i);
+        }
+        for (const item of items) {
+            if (have[item.blockId] || !free.length) continue;
+            const i = free.shift(), card = repeater.itemAt(i);
+            if (card) { card.leave(); card.settle(); cardRemoved(card); }
+            panes.set(i, item);
+        }
+        for (const i of free.reverse()) panes.remove(i);
         // A request for a pane no longer on screen (another tab or host is
         // shown now) has nothing left to wait for.
         if (pendingFocus !== "" && !wanted[pendingFocus]) {
@@ -1005,10 +1018,10 @@ Item {
             }
             onResizeReleased: { resizing = false; area.endLayerResize(layerId); commitBounds(); }
 
-            Behavior on x { enabled: !Style.reduceMotion && !pane.interacting && area.splitDrags === 0; NumberAnimation { duration: Style.ms(140); easing.type: Easing.OutCubic } }
-            Behavior on y { enabled: !Style.reduceMotion && !pane.interacting && area.splitDrags === 0; NumberAnimation { duration: Style.ms(140); easing.type: Easing.OutCubic } }
-            Behavior on width { enabled: !Style.reduceMotion && !pane.interacting && area.splitDrags === 0; NumberAnimation { duration: Style.ms(140); easing.type: Easing.OutCubic } }
-            Behavior on height { enabled: !Style.reduceMotion && !pane.interacting && area.splitDrags === 0; NumberAnimation { duration: Style.ms(140); easing.type: Easing.OutCubic } }
+            Behavior on x { enabled: !Style.reduceMotion && pane.settled && !pane.interacting && area.splitDrags === 0; NumberAnimation { duration: Style.ms(140); easing.type: Easing.OutCubic } }
+            Behavior on y { enabled: !Style.reduceMotion && pane.settled && !pane.interacting && area.splitDrags === 0; NumberAnimation { duration: Style.ms(140); easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: !Style.reduceMotion && pane.settled && !pane.interacting && area.splitDrags === 0; NumberAnimation { duration: Style.ms(140); easing.type: Easing.OutCubic } }
+            Behavior on height { enabled: !Style.reduceMotion && pane.settled && !pane.interacting && area.splitDrags === 0; NumberAnimation { duration: Style.ms(140); easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: Style.ms(100) } }
         }
     }

@@ -70,6 +70,20 @@ Item {
     // floating terminal unreadable when it overlaps another pane.
     readonly property color surface: Qt.tint(Style.t.chrome, Qt.alpha(Style.t.card, surfaceOpacity))
 
+    // Fades and moves are for panes that stay, not a card's new block.
+    property bool settled: false
+    function allowFades() { settled = true; }
+    Component.onCompleted: Qt.callLater(allowFades)
+    // The card is about to show another block: end what belongs to this one,
+    // while its requests still name it.
+    function leave() {
+        settled = false;
+        Qt.callLater(allowFades);
+        term.releaseForwardedButtons();
+        term.reportFocusOut();
+        paneMenu.close();
+    }
+
     function takeFocus() { term.forceActiveFocus(); }
     function enterCopyMode() {
         if (!term.enabled) return;
@@ -172,8 +186,8 @@ Item {
         border.color: Prefs.highlightFocusedPane && card.focused ? Style.activeBorderColor
                     : card.floatingPane && !card.multiFloating ? Style.t.popoverBorder
                     : Qt.tint(Style.t.chrome, Qt.alpha(Style.t.cardBorder, card.surfaceOpacity))
-        Behavior on color { ColorAnimation { duration: Style.ms(140) } }
-        Behavior on border.color { enabled: Prefs.activePaneBorderAnimation !== "instant"; ColorAnimation { duration: Style.ms(140) } }
+        Behavior on color { enabled: card.settled; ColorAnimation { duration: Style.ms(140) } }
+        Behavior on border.color { enabled: card.settled && Prefs.activePaneBorderAnimation !== "instant"; ColorAnimation { duration: Style.ms(140) } }
     }
 
     FileDrop {
@@ -474,7 +488,7 @@ Item {
         interceptKeys: card.leaderActive
         Keys.onShortcutOverride: event => { if (term.copyMode) event.accepted = true; }
         opacity: card.lit ? 1 : Math.max(0.1, Math.min(1, Prefs.inactivePaneContentOpacity))
-        Behavior on opacity { NumberAnimation { duration: Style.ms(140) } }
+        Behavior on opacity { enabled: card.settled; NumberAnimation { duration: Style.ms(140) } }
 
         onKeyInput: json => { Nav.engaged = true; Workspace.sendKey(card.blockId, json); }
         onTextInput: text => { Nav.engaged = true; Workspace.writeText(card.blockId, text); }
@@ -530,6 +544,7 @@ Item {
             paneMenu.openAt(term, x, y);
         }
         Component.onCompleted: resizeTimer.restart()
+        onBlockIdChanged: resizeTimer.restart()
         // A pane removed with a button held (its tab switched away, say)
         // never sees the release; send it now, while the block takes input.
         // The same for focus.
