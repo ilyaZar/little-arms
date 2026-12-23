@@ -60,16 +60,31 @@ Item {
     onViewChanged: sync()
     onActiveWindowChanged: sync()
 
-    function collect(node, layer, layerIndex, floating, out) {
+    // The split whose border is dragged, and where the pointer has put it. Its
+    // panes are placed by that at once, not when Rex's next layout arrives.
+    property string liveSplitId: ""
+    property real liveSplitRatio: -1
+    onLiveSplitRatioChanged: sync()
+    // The rects of a split's two sides: Rex's own, unless the split or one
+    // around it is being dragged.
+    function sides(node, rect) {
+        const s = node.split, live = s.split_id === liveSplitId && liveSplitRatio >= 0;
+        if (!live && rect === node.rect) return [s.before.rect, s.after.rect];
+        const [x, y, w, h] = rect, r = live ? liveSplitRatio : s.ratio;
+        return s.direction === "horizontal" ? [[x, y, w * r, h], [x + w * r, y, w * (1 - r), h]]
+                                            : [[x, y, w, h * r], [x, y + h * r, w, h * (1 - r)]];
+    }
+    function collect(node, rect, layer, layerIndex, floating, out) {
         if (!node) return;
         if (node.block_id) {
-            out.push({ blockId: node.block_id, rx: node.rect[0], ry: node.rect[1], rw: node.rect[2], rh: node.rect[3],
+            out.push({ blockId: node.block_id, rx: rect[0], ry: rect[1], rw: rect[2], rh: rect[3],
                        floating: floating, layerIndex: layerIndex, layerId: layer.layer_id || "",
                        lx: layer.bounds ? layer.bounds[0] : 0, ly: layer.bounds ? layer.bounds[1] : 0,
                        lw: layer.bounds ? layer.bounds[2] : 1, lh: layer.bounds ? layer.bounds[3] : 1 });
         } else if (node.split) {
-            collect(node.split.before, layer, layerIndex, floating, out);
-            collect(node.split.after, layer, layerIndex, floating, out);
+            const [before, after] = sides(node, rect);
+            collect(node.split.before, before, layer, layerIndex, floating, out);
+            collect(node.split.after, after, layer, layerIndex, floating, out);
         }
     }
 
@@ -98,19 +113,20 @@ Item {
                             (1 - s.ratio) * smallestShare(s.after, horizontal));
         return Math.min(smallestShare(s.before, horizontal), smallestShare(s.after, horizontal));
     }
-    function collectSplits(node, layer, layerIndex, out) {
+    function collectSplits(node, rect, layer, layerIndex, out) {
         if (!node || !node.split) return;
         const s = node.split;
         const horizontal = s.direction === "horizontal";
         out.push({ splitId: s.split_id || "", horizontal: horizontal, ratio: s.ratio,
-                   sx: node.rect[0], sy: node.rect[1], sw: node.rect[2], sh: node.rect[3], layerIndex: layerIndex,
+                   sx: rect[0], sy: rect[1], sw: rect[2], sh: rect[3], layerIndex: layerIndex,
                    floating: layer.kind !== "tiled",
                    lx: layer.bounds ? layer.bounds[0] : 0, ly: layer.bounds ? layer.bounds[1] : 0,
                    lw: layer.bounds ? layer.bounds[2] : 1, lh: layer.bounds ? layer.bounds[3] : 1,
                    layerId: layer.layer_id || "", beforeId: firstLeaf(s.before), afterId: firstLeaf(s.after),
                    beforeShare: smallestShare(s.before, horizontal), afterShare: smallestShare(s.after, horizontal) });
-        collectSplits(s.before, layer, layerIndex, out);
-        collectSplits(s.after, layer, layerIndex, out);
+        const [before, after] = sides(node, rect);
+        collectSplits(s.before, before, layer, layerIndex, out);
+        collectSplits(s.after, after, layer, layerIndex, out);
     }
 
     // A floating layer's live move offset while it's dragged, and until its
@@ -219,8 +235,8 @@ Item {
                                            lx: layer.bounds[0], ly: layer.bounds[1],
                                            lw: layer.bounds[2], lh: layer.bounds[3] });
                     }
-                    collect(layer.layout, layer, i, layer.kind !== "tiled", items);
-                    collectSplits(layer.layout, layer, i, splits);
+                    collect(layer.layout, layer.layout?.rect, layer, i, layer.kind !== "tiled", items);
+                    collectSplits(layer.layout, layer.layout?.rect, layer, i, splits);
                 }
                 if (zoomed && !items.some(it => it.blockId === zoomed))
                     items.unshift({ blockId: zoomed, rx: 0, ry: 0, rw: 1, rh: 1, floating: false, layerIndex: 0,
@@ -768,6 +784,10 @@ Item {
             // Where the pointer has put the border, until the server's layout
             // catches up; -1 otherwise.
             property real liveRatio: -1
+            onLiveRatioChanged: {
+                if (liveRatio >= 0) area.liveSplitId = splitId;
+                if (area.liveSplitId === splitId) area.liveSplitRatio = liveRatio;
+            }
             // The ratio last sent on release, which the layout has to reach
             // before the border lets go of liveRatio: earlier throttled
             // updates arriving late mustn't pull it back.
@@ -825,7 +845,7 @@ Item {
                 area.splitDrags += on ? 1 : -1;
             }
             function letGo() { liveRatio = -1; finalRatio = -1; settle.stop(); hold(false); }
-            Component.onDestruction: hold(false)
+            Component.onDestruction: letGo()
             onPressed: mouse => {
                 moved = false;
                 pressAt = Qt.point(mouse.x, mouse.y);
@@ -976,6 +996,7 @@ Item {
             hoverFocus: !area.inputBlocked && !area.dragging
             inputHeld: area.inputHeld
             splitAllowed: name => area.splitRoom(blockId, name)
+            splitMoving: area.splitDrags > 0
             requestFocus: (id, explicit) => area.requestFocus(id, explicit)
             focusArrived: id => area.focusArrived(id)
             pasteTarget: forImage => area.pasteTarget(pane.blockId, forImage, pane)

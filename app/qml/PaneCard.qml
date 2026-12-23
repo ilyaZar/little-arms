@@ -38,6 +38,8 @@ Item {
     // A floating pane can dock only when its tab has a layout to dock into.
     property bool canDock: true
     property bool canFloat: true
+    // A split border is being dragged: the grid changes with every frame.
+    property bool splitMoving: false
     property real fontSize: 13
     readonly property string blockId: paneBlockId
     signal leaderKey(string text, int key, int modifiers)
@@ -517,7 +519,9 @@ Item {
         // now. Clicks, presses, hover and moves ask for themselves; the
         // area puts a stray keyboard back on Rex's pane.
         onActiveFocusChanged: if (activeFocus) card.focusArrived(card.blockId)
-        onGridChanged: resizeTimer.restart()
+        // Restarting on every frame of a drag would hold the resize back until
+        // the pointer rests.
+        onGridChanged: if (!card.splitMoving || !resizeTimer.running) resizeTimer.restart()
         onContextMenuRequested: (x, y) => {
             const target = card.pasteTarget(true);
             paneMenu.items = [
@@ -558,7 +562,7 @@ Item {
 
         Timer {
             id: resizeTimer
-            interval: Prefs.smoothTerminalResizing ? 16 : 60
+            interval: Prefs.smoothTerminalResizing ? (card.splitMoving ? 50 : 16) : 60
             onTriggered: {
                 Workspace.resizeBlock(card.blockId, term.columns, term.rows,
                                       term.deviceCellWidth(), term.deviceCellHeight());
